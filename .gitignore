@@ -1,0 +1,42 @@
+# 敏感配置与凭据（绝不上传）
+.env
+*.env
+!*.env.example
+config.yaml
+
+# 运行状态与数据库（含用户记忆、bot token）
+data/
+*.db
+*.sqlite
+
+# NapCat 配置（含 token、passkey、QQ 号）
+napcat/
+napcat-*
+
+# 微信 iLink 凭据与状态
+config.json
+weixin_state.json
+bot_token.txt
+weixin-*
+
+# 第三方依赖源码（从 GitHub clone，不需要进仓库）
+deps/
+
+# 日志与临时文件
+logs/
+*.log
+*.tmp
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+*.egg-info/
+
+# 系统/编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+~$*
