@@ -41,8 +41,19 @@ CREATE TABLE IF NOT EXISTS knowledge_chunks (
     file_mtime   REAL NOT NULL           -- 源文件修改时间，用于重建判断
 );
 
+CREATE TABLE IF NOT EXISTS reminders (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     TEXT NOT NULL,           -- 谁要提醒（含平台前缀，如 qq:/wx:）
+    platform    TEXT NOT NULL,           -- 推送平台：qq / weixin
+    remind_at   INTEGER NOT NULL,        -- 提醒时间戳（秒）
+    content     TEXT NOT NULL,           -- 提醒内容
+    done        INTEGER NOT NULL DEFAULT 0,  -- 0未发 1已发
+    created_at  INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_user ON events(user_id);
 CREATE INDEX IF NOT EXISTS idx_conversations_user ON conversations(user_id);
+CREATE INDEX IF NOT EXISTS idx_reminders_due ON reminders(done, remind_at);
 """
 
 

@@ -37,10 +37,34 @@ class WeChatAdapter(BaseAdapter):
     def __init__(self):
         self.handler = None
         self._bot = None
+        self._bot_token = ""       # iLink bot_token
+        self._base_url = ""        # iLink baseurl
+        self._contexts: dict = {}  # from_user_id -> context_token（最近一次）
 
     def send(self, user_id: str, text: str) -> None:
-        # 微信当前仅支持被动回复（收到消息后用其 context_token 回复），不开放主动外呼
-        raise NotImplementedError("微信当前仅支持被动回复（收到消息后回复）")
+        """主动推送消息。需要该用户之前聊过（有存的 context_token），否则跳过。"""
+        if not self._bot:
+            return
+        # user_id 传入的是带 wx: 前缀的，去掉
+        raw_id = user_id.split(":", 1)[-1]
+        context_token = self._contexts.get(raw_id, "")
+        if not context_token:
+            print(f"[提醒] 微信用户 {raw_id} 无 context_token，无法主动推送")
+            return
+        bot = self._bot
+        try:
+            async def _push():
+                session = bot.aiohttp.ClientSession()
+                try:
+                    await bot.send_msg_safe(
+                        session, raw_id, context_token, text,
+                        [self._bot_token], [self._base_url],
+                    )
+                finally:
+                    await session.close()
+            asyncio.run(_push())
+        except Exception as exc:
+            print(f"[提醒] 微信主动推送失败: {exc}")
 
     def run(self) -> None:
         bot = _load_bot_module()
@@ -78,6 +102,8 @@ class WeChatAdapter(BaseAdapter):
             })
             bot.save_runtime_state(runtime_state)
             print(f"[登录] 成功！baseurl={base_url}")
+            self._bot_token = bot_token
+            self._base_url = base_url
 
             await bot.notify_lifecycle(
                 session, "ilink/bot/msg/notifystart", bot_token, base_url
@@ -114,6 +140,8 @@ class WeChatAdapter(BaseAdapter):
                             raise RuntimeError("重新登录失败")
                         token_ref[0] = new_token
                         base_ref[0] = fresh.get("baseurl") or bot.BASE_URL
+                        self._bot_token = new_token
+                        self._base_url = base_ref[0]
                         get_updates_buf = ""
                         runtime_state.update({"bot_token": new_token, "baseurl": base_ref[0],
                                               "get_updates_buf": ""})
@@ -153,7 +181,8 @@ class WeChatAdapter(BaseAdapter):
             return
         print(f"[收到] {from_id}: {text[:40]}")
 
-        # 更新会话上下文，供后续回复用
+        # 更新会话上下文，供后续回复 + 主动推送用
+        self._contexts[from_id] = context_token
         runtime_state.setdefault("contexts", {})[from_id] = context_token
         runtime_state["last_contact"] = {"from_id": from_id, "context_token": context_token}
         bot.save_runtime_state(runtime_state)

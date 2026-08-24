@@ -2,13 +2,23 @@
 from .llm import get_client, MODEL
 from .knowledge import retrieve
 from .memory import extract, recall
+from .reminder import parse as reminder_parse
+from .reminder import store as reminder_store
 from . import config, persona, policy, state
 
 EXTRACT_CHAT_LEN = 6  # 每轮对话后，抽取最近 N 条做记忆沉淀
 
 
-def reply(user_id: str, text: str) -> str:
-    """处理一条用户消息，返回阿清的回复。"""
+def reply(user_id: str, text: str, platform: str = "qq") -> str:
+    """处理一条用户消息，返回阿清的回复。
+
+    platform: 消息来自哪个平台（qq/weixin），决定提醒记到哪个平台。
+    """
+    # 0. 提醒意图检测（优先于普通对话）："明早9点提醒我开会"
+    reminder_reply = _maybe_handle_reminder(user_id, text, platform)
+    if reminder_reply:
+        return reminder_reply
+
     # 1. 检索相关长期记忆
     memories = recall.build_memories(user_id, text)
 
@@ -45,6 +55,23 @@ def reply(user_id: str, text: str) -> str:
     _spawn_extract(user_id, recent)
 
     return answer
+
+
+def _maybe_handle_reminder(user_id: str, text: str, platform: str) -> str:
+    """检测提醒意图，命中则解析并存储，返回确认回复；否则返回空串。"""
+    if not reminder_parse.looks_like_reminder(text):
+        return ""
+    parsed = reminder_parse.parse_reminder(text)
+    if parsed is None:
+        return "哎呀，我没太听懂你要提醒我什么时间，能再说清楚点吗？比如「明早9点提醒我开会」"
+    remind_at = parsed["remind_at"]
+    # 提醒必须在未来
+    import time as _t
+    if int(remind_at.timestamp()) <= _t.time():
+        return "这个时间已经过了呀，你是想说未来的时间吧？再跟我说一次～"
+    content = parsed["content"] or "这件事"
+    reminder_store.add(user_id, platform, int(remind_at.timestamp()), content)
+    return f"好，我记下了，{parsed['time_str']} 提醒你「{content}」。"
 
 
 def _format_recent_chat(user_id: str) -> str:
