@@ -18,7 +18,13 @@ class QQAdapter(BaseAdapter):
         self.handler = None
 
     def send(self, user_id: str, text: str) -> None:
-        self._client.post_private_msg(user_id, text)
+        """主动推送私聊消息。运行时取 global_api（连接后才有值），用同步方法。"""
+        from ncatbot.utils import status
+        api = status.global_api
+        if api is None:
+            print("[推送] global_api 未就绪（NapCat 未连接），跳过")
+            return
+        api.post_private_msg_sync(user_id, text)
 
     def run(self) -> None:
         # 注册私聊消息处理器 → 提取文本 → 交给 handler
