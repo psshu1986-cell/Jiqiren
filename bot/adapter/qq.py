@@ -1,12 +1,41 @@
 """QQ 适配器：用 ncatbot 连接 NapCat 的 OneBot v11 正向 WebSocket。
 
 前置：本机已运行 NapCat（扫码登录后监听正向 WS，默认 ws://127.0.0.1:3001）。
+主动推送（提醒）用独立 WS 连接直发 OneBot action，绕开 ncatbot 的事件循环线程问题。
 """
+import json
 import sys
 
 from ncatbot.core.client import BotClient
 
 from . import BaseAdapter
+
+WS_TOKEN = "NcatBot-local-8f3a1c"
+
+
+def _onebot_send_private(ws_uri: str, user_id: str, text: str) -> bool:
+    """用独立 WS 连接发送 OneBot v11 send_private_msg。线程安全，不依赖 ncatbot。"""
+    import websocket
+
+    uri = ws_uri.rstrip("/") + f"/?access_token={WS_TOKEN}"
+    try:
+        ws = websocket.create_connection(uri, timeout=10)
+        try:
+            ws.send(json.dumps({
+                "action": "send_private_msg",
+                "params": {"user_id": int(user_id), "message": text},
+                "echo": "aqing-push",
+            }))
+            resp = json.loads(ws.recv())
+            ok = resp.get("status") in ("ok", None) and resp.get("retcode", 0) in (0, None)
+            if not ok:
+                print(f"[推送] OneBot 返回异常: {resp}")
+            return ok
+        finally:
+            ws.close()
+    except Exception as exc:
+        print(f"[推送] WS 发送失败: {exc}")
+        return False
 
 
 class QQAdapter(BaseAdapter):
@@ -18,13 +47,8 @@ class QQAdapter(BaseAdapter):
         self.handler = None
 
     def send(self, user_id: str, text: str) -> None:
-        """主动推送私聊消息。运行时取 global_api（连接后才有值），用同步方法。"""
-        from ncatbot.utils import status
-        api = status.global_api
-        if api is None:
-            print("[推送] global_api 未就绪（NapCat 未连接），跳过")
-            return
-        api.post_private_msg_sync(user_id, text)
+        """主动推送私聊消息：独立 WS 直发 OneBot action。"""
+        _onebot_send_private(self._ws_uri, user_id, text)
 
     def run(self) -> None:
         # 注册私聊消息处理器 → 提取文本 → 交给 handler
